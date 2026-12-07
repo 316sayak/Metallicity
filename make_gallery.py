@@ -208,6 +208,9 @@ if "vplot" in DO:
     # dedicated fits (PG1522 sys 26 C IV: STIS VPFIT, diagnostics/run_pg1522_z0729_metals/CIV_stis/*.f26)
     EXTRA_PANELS = {("PKS0552-640", 3): ["CII"],
                     ("Q0107-0235", 52): ["NIII", "CII", "SiII", "SiIII", "SiIV"]}   # sys52 comp2 input file absent: ions of the earlier plot
+    # display-only ions shown whenever covered, modelled or not (user, 2026-12-07); major() picks the transitions
+    # (N II 1084/916, N III 990/764/685, O IV 788/608/554, O III 833/702, O II 832-834, Si II 1260/1193/1190)
+    DISPLAY_IONS = ["CIII", "SiIII", "SiII", "NII", "NIII", "NIV", "OIV", "OIII", "OII"]
     MANUAL = {("PG1522+101", 26): [("CIV", 0.7287382993, 13.74593, 12.947146)]}
 
     def add_missing(q, s, g, comps):
@@ -298,6 +301,9 @@ if "vplot" in DO:
         comps = add_missing(q, s, g, comps)
         if not any(c[0] == "OVI" for c in comps):           # O VI profile (display): metalfit_read within 400 km/s
             comps += [c for c in V.metalfit_comps(q) if c[0] == "OVI" and abs(c[1] - z0) / (1 + z0) * V.C < 400]
+        _have = {c[0] for c in comps}; _mf = V.metalfit_comps(q)     # display ions: metalfit_read profiles within 150 km/s
+        comps += [c for c in _mf if c[0] in DISPLAY_IONS and c[0] not in _have
+                  and min(abs(c[1] - zz) / (1 + zz) * V.C for zz in g.zHI.values) < 150]
         # panels: H I Lyman series + every metal ion used in the KS19 modelling of the system's components
         # (commented-out input lines excluded): the transition named for a limit (e.g. NIII_763) and, for fitted
         # ions (no suffix), all major transitions (f*lam >= 0.15 of the strongest, max 4)
@@ -314,7 +320,7 @@ if "vplot" in DO:
                 if ion == "HI" or ion not in V.ATOMS:
                     continue
                 want.setdefault(ion, set()).update(round(x, 3) for x in major(ion) + ([lam] if lam else []))
-        for ion in EXTRA_PANELS.get((q, s), []) + ["OVI"]:   # display-only ions (not in the KS19 inputs); O VI always
+        for ion in EXTRA_PANELS.get((q, s), []) + ["OVI"] + DISPLAY_IONS:   # display-only ions (not in the KS19 inputs); O VI always
             want.setdefault(ion, set()).update(round(x, 3) for x in major(ion))
 
         def covered(lam, w=None):
@@ -336,7 +342,7 @@ if "vplot" in DO:
         opt = opt_panels(q, z0)
         print(f"  {q} sys{s}: optical panels", [f"{i_}{l_:.0f}({d_['name']})" for i_, l_, d_ in opt] or "none")
         tr = tr + [(ion, lam, d) for ion, lam, d in opt]
-        ncol = 1 if len(tr) <= 9 else 2; nrow = int(np.ceil(len(tr) / ncol))
+        ncol = 1 if len(tr) <= 9 else (2 if len(tr) <= 26 else 3); nrow = int(np.ceil(len(tr) / ncol))
         fig, axs = plt.subplots(nrow, ncol, figsize=(6.2 * ncol, 1.15 * nrow + .9), sharex=True, squeeze=False)
         axs_flat = axs.T.ravel()
         vr = 400
