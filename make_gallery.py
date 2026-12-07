@@ -82,6 +82,25 @@ FLAG = {0: "upper limit", 1: "detection", 2: "lower limit", 6: "unconstrained"}
 ALPHA = ("O", "Si", "S", "Mg", "Ne")
 
 
+ABUND = lambda r: np.loadtxt(KS + f"KS19_posteriors_abund/abund_sys{r.sys}_comp{r.comp}_{r.sl}.dat")   # n,a/H,C/H,N/H,NHI,C/a,N/a
+COLS = {"Z": 1, "CH": 2, "NH": 3, "CAL": 5, "NAL": 6}
+
+
+def qstr(r, key, P=None, html=False):
+    """value string for a flagged quantity: detection = median (+84th/-16th); upper limit (flag 0) = 95th percentile;
+    lower limit (flag 2) = 5th percentile; unconstrained (flag 6) = no value (2026-12-06: limits were medians before)"""
+    P = ABUND(r) if P is None else P
+    x = P[:, COLS[key]]; fl = int(getattr(r, key + "_flag"))
+    if fl == 0:
+        return f"< {np.percentile(x, 95):+.2f}"
+    if fl == 2:
+        return f"> {np.percentile(x, 5):+.2f}"
+    if fl == 6:
+        return "unconstrained"
+    lo, md, hi = np.percentile(x, [16, 50, 84])
+    return f"{md:+.2f} <sup>+{hi - md:.2f}</sup><sub>−{md - lo:.2f}</sub>" if html else f"{md:+.2f} (+{hi - md:.2f}/−{md - lo:.2f})"
+
+
 def tag(r):
     return f"{r.sl}_sys{r.sys}_comp{r.comp}"
 
@@ -103,9 +122,13 @@ if "corner" in DO:
         fig = corner.corner(p, labels=[r"log $n_{\rm H}$", r"[$\alpha$/H]", r"[C/H]", r"[N/H]", r"log $N_{\rm HI}$"],
                             quantiles=[0.16, 0.5, 0.84], show_titles=True, title_fmt=".2f", smooth=1, smooth1d=1,
                             title_kwargs={"fontsize": 9}, label_kwargs={"fontsize": 10})
+        _ax = np.array(fig.axes).reshape(5, 5)                     # diagonal titles: limits as 95th / 5th percentile
+        for _k, (_key, _lab) in enumerate([("Z", r"[$\alpha$/H]"), ("CH", "[C/H]"), ("NH", "[N/H]")], start=1):
+            if getattr(r, _key + "_flag") in (0, 2, 6):
+                _ax[_k, _k].set_title(f"{_lab} {qstr(r, _key)}", fontsize=9)
         fig.suptitle(f"{r.sl}  sys {r.sys}  comp {r.comp}   z = {r.zHI:.5f}   log N(HI) = {r.NHI:.2f}\n"
-                     f"[α/H]: {FLAG[r.Z_flag]},  [C/H]: {FLAG[r.CH_flag]},  [N/H]: {FLAG[r.NH_flag]}   "
-                     f"(derived [C/α] = {r.CAL:+.2f}: {FLAG[r.CAL_flag]},  [N/α] = {r.NAL:+.2f}: {FLAG[r.NAL_flag]})", fontsize=10, y=1.03)
+                     f"[α/H] {qstr(r, 'Z')},  [C/H] {qstr(r, 'CH')},  [N/H] {qstr(r, 'NH')}\n"
+                     f"derived: [C/α] {qstr(r, 'CAL')},  [N/α] {qstr(r, 'NAL')}   (limits: 95th / 5th percentile)", fontsize=10, y=1.06)
         fig.savefig(OUT + f"corner/{tag(r)}_corner.png", dpi=80, bbox_inches="tight"); plt.close(fig)
     print("corner plots:", len(cat))
 
@@ -141,8 +164,8 @@ if "model" in DO:
         if low.any():
             ax.errorbar(x[:n][low], Nv[:n][low], yerr=.25, lolims=True, fmt="^", color="k", mfc="w", ms=6, zorder=4, label="lower limit")
         ax.set_ylabel(r"log $N$ [cm$^{-2}$]"); ax.legend(fontsize=7, loc="upper right", ncol=3, frameon=False)
-        ax.set_title(f"{r.sl}  sys {r.sys}  comp {r.comp}   z = {r.zHI:.5f}:  log n = {r.n:.2f},  [α/H] = {r.Z:.2f} "
-                     f"({FLAG[r.Z_flag]}),  [C/H] = {r.CH:.2f} ({FLAG[r.CH_flag]}),  [N/H] = {r.NH:.2f} ({FLAG[r.NH_flag]})", fontsize=8)
+        ax.set_title(f"{r.sl}  sys {r.sys}  comp {r.comp}   z = {r.zHI:.5f}:  log n = {r.n:.2f},  [α/H] {qstr(r, 'Z')},  "
+                     f"[C/H] {qstr(r, 'CH')},  [N/H] {qstr(r, 'NH')}", fontsize=8)
         sig = np.hypot(np.where(det, Ne[:n], 0), (hi[:n] - lo[:n]) / 2)
         res = Nv[:n] - md[:n]; R = 1.0                                              # residual panel cropped to +-1 dex
         rc = np.clip(res, -0.93 * R, 0.93 * R); out = np.abs(res) > 0.93 * R
@@ -391,6 +414,9 @@ if "index" in DO:
     t = cat[["sl", "sys", "comp", "zHI", "NHI", "dNHI", "n", "n_low", "n_high", "Z", "Z_low", "Z_high", "Z_flag",
              "CH", "CH_low", "CH_high", "CH_flag", "NH", "NH_low", "NH_high", "NH_flag",
              "CAL", "CAL_low", "CAL_high", "CAL_flag", "NAL", "NAL_low", "NAL_high", "NAL_flag"]].copy()
+    for key in COLS:                                  # X_lim: 95th pct for upper limits, 5th for lower limits
+        t[key + "_lim"] = [np.percentile(ABUND(r)[:, COLS[key]], 95 if getattr(r, key + "_flag") == 0 else 5)
+                           if getattr(r, key + "_flag") in (0, 2) else np.nan for r in cat.itertuples()]
     t.to_csv(OUT + "catalogue.csv", index=False, float_format="%.4f")
     H = ['<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
          "<title>KS19 absorber models</title><style>body{font-family:system-ui,sans-serif;margin:16px;max-width:1300px;color:#1a1a1a}"
@@ -401,8 +427,11 @@ if "index" in DO:
          "<p>One velocity plot per absorber system, with (right) the HST image of the host galaxy (smallest D/R<sub>vir</sub> "
          "within ±500 km/s; north up, east left; arrow: direction to the QSO; D = impact parameter) and the MUSE white-light "
          "image (host circled in yellow, other members of its group in cyan squares, QSO star); for each modelled component its corner plot and ionization-model fit "
-         "(observed vs model columns, residuals below). Click an image for full size. Metallicity flags: detection, "
-         "<span class='lim'>upper limit</span>. Data: <a href='catalogue.csv'>catalogue.csv</a>.</p>"]
+         "(observed vs model columns, residuals below). Click an image for full size. Values: posterior median with 16–84% range "
+         "for constrained quantities; upper limits (&lt;) are the posterior 95th percentile and lower limits (&gt;) the 5th "
+         "percentile; <span class='lim'>red</span>: [α/H] limit. Density prior: flat in log n where any metal ion other than "
+         "O VI is detected, Gaussian log U(N<sub>HI</sub>) prior otherwise (updated 2026-12-04). "
+         "Data: <a href='catalogue.csv'>catalogue.csv</a> (medians, 16–84%, flags, and the limit values X_lim).</p>"]
     # ---- final results (figures added on request; manifest final_results/results.json)
     import json
     man = OUT + "final_results/results.json"
@@ -428,12 +457,13 @@ if "index" in DO:
                  "<table><tr><th>comp</th><th>z, log N(HI)</th>"
                  "<th>log n, [α/H], [C/H], [N/H] (sampled); [C/α], [N/α] (derived)</th><th>corner</th><th>ionization model</th></tr>")
         for r in g.itertuples():
-            zt = f"{r.Z:+.2f}" + (f" <sup>+{r.Z_high:.2f}</sup><sub>−{r.Z_low:.2f}</sub>")
-            cls = " class='lim'" if r.Z_flag == 0 else ""
+            P = ABUND(r)
+            cls = " class='lim'" if r.Z_flag in (0, 2) else ""
             H.append(f"<tr><td>{r.comp}</td><td>{r.zHI:.5f}<br>{r.NHI:.2f} ± {r.dNHI:.2f}</td>"
-                     f"<td>log n = {r.n:+.2f}<br><span{cls}>[α/H] = {zt} ({FLAG[r.Z_flag]})</span><br>"
-                     f"[C/H] = {r.CH:+.2f} ({FLAG[r.CH_flag]})<br>[N/H] = {r.NH:+.2f} ({FLAG[r.NH_flag]})<br>"
-                     f"<i>[C/α] = {r.CAL:+.2f} ({FLAG[r.CAL_flag]}), [N/α] = {r.NAL:+.2f} ({FLAG[r.NAL_flag]})</i></td>"
+                     f"<td>log n = {r.n:+.2f} <sup>+{r.n_high:.2f}</sup><sub>−{r.n_low:.2f}</sub><br>"
+                     f"<span{cls}>[α/H] {qstr(r, 'Z', P, True)}</span><br>"
+                     f"[C/H] {qstr(r, 'CH', P, True)}<br>[N/H] {qstr(r, 'NH', P, True)}<br>"
+                     f"<i>[C/α] {qstr(r, 'CAL', P, True)}, [N/α] {qstr(r, 'NAL', P, True)}</i></td>"
                      f"<td><a href='corner/{tag(r)}_corner.png'><img src='corner/{tag(r)}_corner.png'></a></td>"
                      f"<td><a href='ionization_models/{tag(r)}_model.png'><img src='ionization_models/{tag(r)}_model.png'></a></td></tr>")
         H.append("</table>")
@@ -456,6 +486,9 @@ if "index" in DO:
         "group (cyan; group_galaxies2.dat). 3C57, HE0153, HE0238 (_rev cube), PB6291, RXSJ02282 white light collapsed from the MUSE cubes (the others do not match the catalogue astrometry).\n"
         "* `final_results/` - summary figures (listed in `final_results/results.json`, shown at the top of `index.html`).\n"
         "* `catalogue.csv` - posterior medians and 16-84% ranges, flags (0 upper limit, 1 detection, 2 lower limit, "
-        "6 unconstrained).\n\nGenerated by `make_gallery.py`.\n")
+        "6 unconstrained) and `<X>_lim`: the limit value (95th percentile for upper limits, 5th for lower limits). "
+        "Limits quoted on the page and in the figure titles are these percentiles, not medians.\n"
+        "* Density prior: flat in log n_H where any metal ion other than O VI is detected (C III counts; upper limits do not); "
+        "Gaussian log U(N_HI) prior only without such detections (2026-12-04).\n\nGenerated by `make_gallery.py`.\n")
     os.system(f"cp '{os.path.abspath(__file__)}' '{OUT}make_gallery.py'")
     print("index written")
