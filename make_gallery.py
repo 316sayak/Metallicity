@@ -9,7 +9,8 @@ Output (OUT, on the SSD), PNG for a static web page (GitHub Pages):
         top: observed columns (detections with 1 sigma; upper limits as arrows) and the KS19 model (median, 16-84%
              over 300 posterior draws); bottom: residual log N_obs - log N_model
              (detections: error = obs and model errors in quadrature; limits: arrow from limit - model median)
-  velocity_plots/<qso>_sys<S>_vplot.png        normalised COS spectrum used for the VPFIT fits
+  velocity_plots/<qso>_sys<S>_vplot.png        normalised COS spectrum used for the VPFIT fits (+ O VI doublet always, and
+        optical UVES/HIRES MgII/FeII panels with good S/N from Resource/optical_spec/lowion_N; added 2026-12-07)
         (ind_abs/line_catalog/metal_fit/fields/<qso>/fit_spec/*norm*) around
         every H I Lyman line (up to 6) and every metal ion used in the KS19 inputs of the system (commented lines
         excluded): all major transitions of each ion (doublets complete) plus the transition named for a limit
@@ -107,6 +108,8 @@ def tag(r):
 
 def inp_lines(r):
     L = []
+    if not os.path.exists(DATA + f"sys{r.sys}_comp{r.comp}_{r.sl}.dat"):    # input file absent (Q0107 sys52 comp2)
+        return L
     for l in open(DATA + f"sys{r.sys}_comp{r.comp}_{r.sl}.dat"):
         p = l.split()
         if len(p) >= 3 and not l.lstrip().startswith("#"):
@@ -203,7 +206,8 @@ if "vplot" in DO:
 
     # profiles of ions detected in the KS19 inputs but absent from comp_final: metalfit_read within 150 km/s, or
     # dedicated fits (PG1522 sys 26 C IV: STIS VPFIT, diagnostics/run_pg1522_z0729_metals/CIV_stis/*.f26)
-    EXTRA_PANELS = {("PKS0552-640", 3): ["CII"]}
+    EXTRA_PANELS = {("PKS0552-640", 3): ["CII"],
+                    ("Q0107-0235", 52): ["NIII", "CII", "SiII", "SiIII", "SiIV"]}   # sys52 comp2 input file absent: ions of the earlier plot
     MANUAL = {("PG1522+101", 26): [("CIV", 0.7287382993, 13.74593, 12.947146)]}
 
     def add_missing(q, s, g, comps):
@@ -217,6 +221,63 @@ if "vplot" in DO:
                 mf = V.metalfit_comps(q) if mf is None else mf
                 add += [c for c in mf if c[0] == ion and abs(c[1] - r.zHI) / (1 + r.zHI) * V.C < 150]
         return comps + [a for a in add if a[0] not in have]
+
+    # optical (UVES/HIRES) MgII doublet + FeII multiplet panels (2026-12-07): normalised spectra and continua of
+    # Resource/optical_spec/lowion_N (specio.load, vac-helio), models from optical_comps/<sl>_sys<S>.dat
+    # (export_optical_comps.py: MCMC best fit, or the hand VPFIT fit in vpfit_custom/ where present), Gaussian LSF
+    # FWHM = c/R. A transition is shown only with good S/N: >= 80% of +-300 km/s covered, median S/N/pix >= 3.
+    OPTD = "/Users/dsayak/Work/PC/MUSEQuBES/Resource/optical_spec/lowion_N/"
+    sys.path.insert(0, OPTD)
+    OPT_LINES = [("MgII", 2796.354), ("MgII", 2803.531), ("FeII", 2344.214), ("FeII", 2374.461), ("FeII", 2382.765),
+                 ("FeII", 2586.650), ("FeII", 2600.173)]
+    OPT_SNMIN = 3.0
+    _optc = {}
+
+    def opt_segments(q):
+        if q not in _optc:
+            try:
+                import specio
+                _optc[q] = [d for d in specio.load(q) if d.get("norm", True)]
+            except Exception:
+                _optc[q] = []
+        return _optc[q]
+
+    def opt_comps(q, s):
+        f = OPTD + f"optical_comps/{q}_sys{s}.dat"
+        if not os.path.exists(f):
+            return [], ""
+        hdr = open(f).readline().strip("# \n")
+        return [(p[0], float(p[1]), float(p[2]), float(p[3]), p[4]) for p in
+                (l.split() for l in open(f) if not l.startswith("#"))], hdr
+
+    def opt_panels(q, z0):
+        out = []
+        for ion, lam in OPT_LINES:
+            lc = lam * (1 + z0); best = None
+            for d in opt_segments(q):
+                v = V.C * (d["w"] / lc - 1); m = np.abs(v) < 300
+                if m.sum() < 0.8 * 600 / (V.C * np.median(np.diff(d["w"])) / lc):
+                    continue
+                sn = np.median(1 / d["e"][m])
+                if sn >= OPT_SNMIN and (best is None or sn > best[0]):
+                    best = (sn, d)
+            if best:
+                out.append((ion, lam, best[1]))
+        return out
+
+    def opt_model(w, R, comps, ion, lam):
+        """normalised Voigt model at observed wavelengths w for the components of `ion`, Gaussian LSF c/R"""
+        from fit_lowion import tau_line, ATOM                       # same Morton (2003) data as the optical fits
+        at = [x for x in ATOM[ion][0] if abs(x[0] - lam) < 0.05][0]
+        lm = np.median(w); dvf = 0.25
+        wf = lm * np.exp(np.arange(np.log(w.min() / lm), np.log(w.max() / lm), dvf / V.C))
+        tau = np.zeros_like(wf)
+        for c_ in comps:
+            if c_[0] == ion:
+                tau += tau_line(V.C * (wf / (lam * (1 + c_[1])) - 1), at[0], at[1], at[2], c_[3], c_[2])
+        sig = V.C / R / 2.3548 / dvf; k = np.exp(-0.5 * (np.arange(-int(5 * sig), int(5 * sig) + 1) / sig) ** 2)
+        fl = np.convolve(np.pad(np.exp(-tau), len(k) // 2, mode="edge"), k / k.sum(), mode="valid")
+        return np.interp(w, wf, fl[:len(wf)])
 
     CCOL = ["#1f77b4", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22"]
     for (q, s), g in cat.groupby(["sl", "sys"]):
@@ -235,6 +296,8 @@ if "vplot" in DO:
         z0 = g.zHI.values[np.argmax(g.NHI.values)]
         comps, csrc = comp_list(q, s, g.zHI.values)
         comps = add_missing(q, s, g, comps)
+        if not any(c[0] == "OVI" for c in comps):           # O VI profile (display): metalfit_read within 400 km/s
+            comps += [c for c in V.metalfit_comps(q) if c[0] == "OVI" and abs(c[1] - z0) / (1 + z0) * V.C < 400]
         # panels: H I Lyman series + every metal ion used in the KS19 modelling of the system's components
         # (commented-out input lines excluded): the transition named for a limit (e.g. NIII_763) and, for fitted
         # ions (no suffix), all major transitions (f*lam >= 0.15 of the strongest, max 4)
@@ -251,7 +314,7 @@ if "vplot" in DO:
                 if ion == "HI" or ion not in V.ATOMS:
                     continue
                 want.setdefault(ion, set()).update(round(x, 3) for x in major(ion) + ([lam] if lam else []))
-        for ion in EXTRA_PANELS.get((q, s), []):          # display-only ions (not in the KS19 inputs)
+        for ion in EXTRA_PANELS.get((q, s), []) + ["OVI"]:   # display-only ions (not in the KS19 inputs); O VI always
             want.setdefault(ion, set()).update(round(x, 3) for x in major(ion))
 
         def covered(lam, w=None):
@@ -269,11 +332,33 @@ if "vplot" in DO:
                 groups.append((min(sel), [(ion, l) for l in sel]))
         hi_tr = [("HI", l[0]) for l in V.lyman(6) if covered(l[0])]
         tr = hi_tr + [t for _, grp in sorted(groups, key=lambda g_: g_[0]) for t in grp]
+        ocomps, osrc = opt_comps(q, s)
+        opt = opt_panels(q, z0)
+        print(f"  {q} sys{s}: optical panels", [f"{i_}{l_:.0f}({d_['name']})" for i_, l_, d_ in opt] or "none")
+        tr = tr + [(ion, lam, d) for ion, lam, d in opt]
         ncol = 1 if len(tr) <= 9 else 2; nrow = int(np.ceil(len(tr) / ncol))
         fig, axs = plt.subplots(nrow, ncol, figsize=(6.2 * ncol, 1.15 * nrow + .9), sharex=True, squeeze=False)
         axs_flat = axs.T.ravel()
         vr = 400
-        for ax, (ion, lam) in zip(axs_flat, tr):
+        for ax, item in zip(axs_flat, tr):
+            ion, lam = item[:2]
+            if len(item) == 3:                                          # optical panel
+                d = item[2]; lc = lam * (1 + z0); m = np.abs(d["w"] / lc - 1) * V.C < vr
+                W = d["w"][m]; v = V.C * (W / lc - 1); Ra = np.atleast_1d(d["R"]); R = float(np.median(Ra[m]) if len(Ra) == len(d["w"]) else Ra[0])
+                ax.step(v, d["f"][m], where="mid", color="k", lw=.55); ax.step(v, d["e"][m], where="mid", color="0.65", lw=.4)
+                if any(c_[0] == ion for c_ in ocomps):
+                    for ic, cc in enumerate([c_ for c_ in ocomps if c_[0] == ion]):
+                        mc = opt_model(W, R, [cc], ion, lam)
+                        if mc.min() < 0.98:
+                            ax.plot(v, mc, color=CCOL[ic % len(CCOL)], lw=.7, ls="--", alpha=.9)
+                    ax.plot(v, opt_model(W, R, ocomps, ion, lam), "C3", lw=1.1)
+                for r in g.itertuples():
+                    ax.axvline(V.C * (r.zHI - z0) / (1 + z0), color="C0", ls="--", lw=.6)
+                ax.axhline(1, color="0.75", lw=.4); ax.axhline(0, color="0.75", lw=.4)
+                ax.set_ylim(-.1, 1.45); ax.set_xlim(-vr, vr)
+                ax.text(.01, .08, f"{ion} {lam:.0f}  ({d['name'].replace('SQUAD', 'UVES').replace('coadd', 'HIRES' if q == 'PG1522+101' else 'UVES')})",
+                        transform=ax.transAxes, fontsize=8, bbox=dict(fc="w", ec="none", alpha=.7, pad=.5))
+                continue
             cos = covered(lam, wv)
             W, Fn, En, mod = (wv, fn, en, V.model) if cos else (wx, fx, ex, nuv_model)
             lc = lam * (1 + z0); m = (W > lc * (1 - vr / V.C) - 1) & (W < lc * (1 + vr / V.C) + 1)
@@ -294,7 +379,7 @@ if "vplot" in DO:
                 ax.axvline(vv, color="C0", ls="--", lw=.6)
             ax.axhline(1, color="0.75", lw=.4); ax.axhline(0, color="0.75", lw=.4)
             ax.set_ylim(-.1, 1.45); ax.set_xlim(-vr, vr)
-            lab = f"{ion} {lam:.0f}" if sum(1 for i_, l_ in tr if i_ == ion and round(l_) == round(lam)) == 1 else f"{ion} {lam:.1f}"
+            lab = f"{ion} {lam:.0f}" if sum(1 for t_ in tr if t_[0] == ion and round(t_[1]) == round(lam)) == 1 else f"{ion} {lam:.1f}"
             ax.text(.01, .08, lab + ("" if cos else "  (STIS)"), transform=ax.transAxes, fontsize=8, bbox=dict(fc="w", ec="none", alpha=.7, pad=.5))
         for ax in axs_flat[len(tr):]:
             ax.axis("off")
@@ -304,7 +389,8 @@ if "vplot" in DO:
         for ax in axs[-1]:
             ax.set_xlabel(f"v [km/s]  (z = {z0:.5f})")
         fig.suptitle(f"{q}  sys {s}: KS19 components {', '.join('c' + str(c) for c in g.comp)}   "
-                     f"(dashed: individual components of the panel ion; red: total Voigt model of all ions; COS LSF, STIS LSF for STIS panels)", fontsize=9, y=1.0)
+                     f"(dashed: individual components of the panel ion; red: total Voigt model of all ions; COS LSF, STIS LSF for STIS panels"
+                     + ("; UVES/HIRES panels: low-ion optical fit, " + ("hand VPFIT fit" if "VPFIT" in osrc else "MCMC fit") + ", Gaussian LSF" if opt else "") + ")", fontsize=9, y=1.0)
         fig.tight_layout(h_pad=0.05, rect=(0, 0, 1, .985))
         fig.savefig(OUT + f"velocity_plots/{q}_sys{s}_vplot.png", dpi=90, bbox_inches="tight"); plt.close(fig)
     print("velocity plots:", cat.groupby(["sl", "sys"]).ngroups)
@@ -476,7 +562,10 @@ if "index" in DO:
         "* `velocity_plots/` - normalised HST/COS spectra (STIS for transitions redward of COS) around the H I Lyman lines "
         "and every metal transition used in the models (detections and limits), with the Voigt-profile model: individual "
         "components (coloured dashed) only in the panels of their own ion, total model of all ions (red). Vertical dashed "
-        "lines mark the modelled components.\n"
+        "lines mark the modelled components. O VI 1031/1037 is always shown where covered (display only, not modelled). "
+        "Optical UVES/HIRES panels (MgII 2796/2803, FeII 2344-2600; labelled UVES/HIRES) are shown where the optical "
+        "spectrum has good S/N (median S/N per pixel >= 3 over +-300 km/s), with the low-ion optical Voigt fit "
+        "(Gaussian LSF, FWHM = c/R).\n"
         "* `corner/` - posterior of the KS19 (Khaire & Srianand 2019 UVB) Cloudy photoionization model for each component: "
         "log n_H, [alpha/H], [C/H], [N/H] (independent flat priors, -3 to +1) and log N(HI); [C/alpha] and [N/alpha] are derived.\n"
         "* `ionization_models/` - observed column densities (points; open triangles = 3 sigma upper limits) vs the model "
