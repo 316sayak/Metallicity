@@ -24,6 +24,6 @@
   "title": "[C/α] and [N/α] vs [α/H] of the KS19 components",
   "caption": "[C/α] (top) and [N/α] (bottom) vs [α/H] for all KS19 components (abundance-parameterised posteriors; flat log n prior where a metal ion other than O VI is detected, 2026-12-04). Colour: azimuthal angle Φ of the host (smallest-D/Rvir galaxy; HST good sample: offset < 1″, resolved, i > 40°): 0–30° blue, 30–60° yellow, 60–90° red, grey = no reliable Φ. Filled: both quantities constrained (posterior median, 16–84%). Hollow with arrows: limits placed at the posterior 95th percentile (upper limits) or 5th percentile (lower limits), never the median — ratio upper limits (↓); [α/H] upper limit with ratio lower limit (← ↑); [α/H] lower limit (posterior against the +1 prior edge) with ratio upper limit (→ ↓). Unconstrained ratios excluded. Kendall τ in the data file.",
   "added": "2026-11-20",
-  "updated": "2026-12-06"
+  "updated": "2026-12-18"
  }
 ]

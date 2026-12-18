@@ -11,6 +11,8 @@ Output (OUT, on the SSD), PNG for a static web page (GitHub Pages):
              (detections: error = obs and model errors in quadrature; limits: arrow from limit - model median)
   velocity_plots/<qso>_sys<S>_vplot.png        normalised COS spectrum used for the VPFIT fits (+ O VI doublet always, and
         optical UVES/HIRES MgII/FeII panels with good S/N from Resource/optical_spec/lowion_N; added 2026-12-07)
+        display-only ions C III, Si III, Si II, N II-IV, O II-IV wherever covered (2026-12-07); HST NUV (COS/STIS)
+        data-only panels for lines outside COS FUV, empirical S/N >= 3 (Resource/nuv_specs; 2026-12-18)
         (ind_abs/line_catalog/metal_fit/fields/<qso>/fit_spec/*norm*) around
         every H I Lyman line (up to 6) and every metal ion used in the KS19 inputs of the system (commented lines
         excluded): all major transitions of each ion (doublets complete) plus the transition named for a limit
@@ -282,6 +284,95 @@ if "vplot" in DO:
         fl = np.convolve(np.pad(np.exp(-tau), len(k) // 2, mode="edge"), k / k.sum(), mode="valid")
         return np.interp(w, wf, fl[:len(wf)])
 
+    # medium-resolution HST NUV spectra (2026-12-18, display only: no N measurement, no model): COS G185M/G225M/G285M,
+    # STIS E230M/G230M, archive HASP coadds only (not spec_*_nuv.dat / norm_*_STIS.dat; Resource/nuv_specs, mast_search/README.md;
+    # all vac-helio, flux units). Shown for the transitions below when not covered by COS FUV and not already a panel
+    # (STIS civ_nuv panels with models are kept), >= 80% of +-300 km/s covered and median S/N >= 3 per resolution element measured from
+    # the scatter of the binned flux (not the ERROR column); best dataset by that S/N. Continuum: local Legendre (order 2) over +-1500 km/s, catalogue components masked
+    # (+-120 km/s), iterative clipping (-2/+3 sigma). The norm_*_STIS.dat E230M files are NOT used (S/N ~5x too low).
+    NUVD = "/Users/dsayak/Work/PC/MUSEQuBES/Resource/nuv_specs/"
+    _Q14 = NUVD + "Q1435-0134_STIS/MAST_2026-02-05T0749/MAST_2026-02-05T0749/HST/"
+    NUV_DS = {"PG1522+101": [("G185M", NUVD + "PG1522+101_NUV/hst_13846_cos_pg1522p101_g185m_lco7_cspec.fits"),
+                             ("E230M", NUVD + "PG1522+101_NUV/hst_13846_stis_pg1522p101_e230m_oco7_cspec.fits")],
+              "Q1435-0134": [("G185M", _Q14 + "hst_13846_cos_lbqs1435-0134_g185m_lco7_cspec.fits"),
+                             ("E230M", _Q14 + "hst_13846_stis_lbqs1435-0134_e230m_oco7_cspec.fits")],
+              "PKS0232-04": [("G185M+G225M", NUVD + "PKS0232-04_NUV/hst_13846_cos_phl1377_g185m-g225m_lco7_cspec.fits"),
+                             ("E230M", NUVD + "PKS0232-04_NUV/hst_8673_stis_pks0232-04_e230m_o642_cspec.fits")],
+              "PKS0405-12": [("G230M", NUVD + "PKS0405-12_NUV/hst_7290_stis_pks0405-12_g230m_o583_cspec.fits")],
+              "HE0439-5254": [("G285M", NUVD + "HE0439-5254_NUV/hst_11520_cos_he0439-5254_g285m_lb4r_cspec.fits")]}
+    NUV_RES = {"E230M": 10., "G185M": 15., "G185M+G225M": 15., "G285M": 15., "G230M": 30.}   # resolution element [km/s]
+    NUV_LINES = [("NV", 1238.821), ("NV", 1242.804), ("CII", 1334.532), ("SiIV", 1393.755), ("SiIV", 1402.770),
+                 ("SiII", 1526.707), ("CIV", 1548.204), ("CIV", 1550.781), ("FeII", 1608.451), ("AlII", 1670.789),
+                 ("SiII", 1808.013), ("AlIII", 1854.716), ("AlIII", 1862.790)]
+    _nuvc = {}
+
+    def nuv_data(q):
+        if q not in _nuvc:
+            out = []
+            for grat, f in NUV_DS.get(q, []):                    # HASP coadds only (user, 2026-12-18)
+                from astropy.io import fits
+                dd = fits.getdata(f, 1); w, fl, er = dd["WAVELENGTH"][0], dd["FLUX"][0], dd["ERROR"][0]
+                ok = np.isfinite(fl) & np.isfinite(er) & (er > 0) & (fl != 0)
+                out.append(dict(name=grat, res=NUV_RES[grat], w=np.asarray(w[ok], float), f=np.asarray(fl[ok], float), e=np.asarray(er[ok], float)))
+            _nuvc[q] = out
+        return _nuvc[q]
+
+    def nuv_norm(d, lc, vcomp):
+        """local continuum around lc; returns v, f/c, e/c (+-1500 km/s) and the empirical S/N per resolution element.
+        Noise: robust bin-to-bin differences (MAD/sqrt2) of the flux binned to one resolution element, outside the
+        masked components (median continuum / scatter); the HASP ERROR arrays are not used for the S/N."""
+        v = V.C * (d["w"] / lc - 1); m = np.abs(v) < 1500
+        if m.sum() < 50:
+            return None
+        v, f_, e_ = v[m], d["f"][m], d["e"][m]
+        use = np.ones(len(v), bool)
+        for vc in vcomp:
+            use &= np.abs(v - vc) > 120
+        if use.sum() < 30:
+            return None
+        nb = max(1, int(round(d["res"] / np.median(np.diff(v)))))                  # pixels per resolution element
+        k_ = len(v) // nb * nb
+        fb = f_[:k_].reshape(-1, nb).mean(1); ub = use[:k_].reshape(-1, nb).all(1)
+        dd = np.diff(fb)[ub[1:] & ub[:-1]]
+        if len(dd) < 10:
+            return None
+        sig = 1.4826 * np.median(np.abs(dd - np.median(dd))) / np.sqrt(2)          # flux units, per resolution element
+        sigp = sig * np.sqrt(nb)                                                    # approx. per pixel (clipping)
+        for _ in range(8):
+            cf = np.polynomial.legendre.legfit(v[use] / 1500, f_[use], 2)
+            c = np.polynomial.legendre.legval(v / 1500, cf); r = (f_ - c) / sigp
+            nu = use & (r > -2.5) & (r < 3)
+            if nu.sum() < 30 or (nu == use).all():
+                break
+            use = nu
+        if np.median(c) <= 0 or sig <= 0:
+            return None
+        return v, f_ / c, e_ / c, float(np.median(c[np.abs(v) < 300]) / sig) if (np.abs(v) < 300).any() else 0.
+
+    def nuv_panels(q, z0, g, have):
+        vcomp = [V.C * (zz - z0) / (1 + z0) for zz in g.zHI.values]
+        out = []
+        for ion, lam in NUV_LINES:
+            if (ion, round(lam)) in have:
+                continue
+            lc = lam * (1 + z0); best = None
+            for d in nuv_data(q):
+                v = V.C * (d["w"] / lc - 1); m = np.abs(v) < 300
+                if m.sum() < 5:
+                    continue
+                dvp = np.median(np.diff(v[m]))
+                if m.sum() < 0.8 * 600 / dvp:
+                    continue
+                nn = nuv_norm(d, lc, vcomp)
+                if nn is None:
+                    continue
+                mm = np.abs(nn[0]) < 300; sn = nn[3]; sn_err = np.median(1 / nn[2][mm])   # cut/rank on S/N per resel
+                if sn >= 3 and (best is None or sn > best[0]):
+                    best = (sn, dict(name="NUV " + d["name"], v=nn[0], f=nn[1], e=nn[2], sn=sn, sn_err=sn_err, nuv=True))
+            if best:
+                out.append((ion, lam, best[1]))
+        return out
+
     CCOL = ["#1f77b4", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22"]
     for (q, s), g in cat.groupby(["sl", "sys"]):
         fs = [x for x in os.listdir(V.FIELDS + f"{q}/fit_spec") if "norm" in x.lower()][0]      # spectrum used for the fits
@@ -342,12 +433,27 @@ if "vplot" in DO:
         opt = opt_panels(q, z0)
         print(f"  {q} sys{s}: optical panels", [f"{i_}{l_:.0f}({d_['name']})" for i_, l_, d_ in opt] or "none")
         tr = tr + [(ion, lam, d) for ion, lam, d in opt]
+        nuv = [t_ for t_ in nuv_panels(q, z0, g, {(t_[0], round(t_[1])) for t_ in tr if len(t_) == 2})
+               if not covered(t_[1], wv)]                                      # not in COS FUV, not already a panel
+        if nuv:
+            print(f"  {q} sys{s}: NUV panels", [f"{i_}{l_:.0f}({d_['name']}, S/N {d_['sn']:.1f} [ERR {d_['sn_err']:.0f}])" for i_, l_, d_ in nuv])
+        tr = tr + nuv
         ncol = 1 if len(tr) <= 9 else (2 if len(tr) <= 26 else 3); nrow = int(np.ceil(len(tr) / ncol))
         fig, axs = plt.subplots(nrow, ncol, figsize=(6.2 * ncol, 1.15 * nrow + .9), sharex=True, squeeze=False)
         axs_flat = axs.T.ravel()
         vr = 400
         for ax, item in zip(axs_flat, tr):
             ion, lam = item[:2]
+            if len(item) == 3 and item[2].get("nuv"):                   # HST NUV panel: data only
+                d = item[2]; m = np.abs(d["v"]) < vr
+                ax.step(d["v"][m], d["f"][m], where="mid", color="k", lw=.55); ax.step(d["v"][m], d["e"][m], where="mid", color="0.65", lw=.4)
+                for r in g.itertuples():
+                    ax.axvline(V.C * (r.zHI - z0) / (1 + z0), color="C0", ls="--", lw=.6)
+                ax.axhline(1, color="0.75", lw=.4); ax.axhline(0, color="0.75", lw=.4)
+                ax.set_ylim(-.1, 1.45); ax.set_xlim(-vr, vr)
+                ax.text(.01, .08, f"{ion} {lam:.0f}  ({d['name']}, S/N/resel≈{d['sn']:.0f}, no model)", transform=ax.transAxes, fontsize=8,
+                        bbox=dict(fc="w", ec="none", alpha=.7, pad=.5))
+                continue
             if len(item) == 3:                                          # optical panel
                 d = item[2]; lc = lam * (1 + z0); m = np.abs(d["w"] / lc - 1) * V.C < vr
                 W = d["w"][m]; v = V.C * (W / lc - 1); Ra = np.atleast_1d(d["R"]); R = float(np.median(Ra[m]) if len(Ra) == len(d["w"]) else Ra[0])
@@ -396,7 +502,7 @@ if "vplot" in DO:
             ax.set_xlabel(f"v [km/s]  (z = {z0:.5f})")
         fig.suptitle(f"{q}  sys {s}: KS19 components {', '.join('c' + str(c) for c in g.comp)}   "
                      f"(dashed: individual components of the panel ion; red: total Voigt model of all ions; COS LSF, STIS LSF for STIS panels"
-                     + ("; UVES/HIRES panels: low-ion optical fit, " + ("hand VPFIT fit" if "VPFIT" in osrc else "MCMC fit") + ", Gaussian LSF" if opt else "") + ")", fontsize=9, y=1.0)
+                     + ("; UVES/HIRES panels: low-ion optical fit, " + ("hand VPFIT fit" if "VPFIT" in osrc else "MCMC fit") + ", Gaussian LSF" if opt else "") + ("; NUV panels: HST COS/STIS NUV data only, local continuum, no model" if nuv else "") + ")", fontsize=9, y=1.0)
         fig.tight_layout(h_pad=0.05, rect=(0, 0, 1, .985))
         fig.savefig(OUT + f"velocity_plots/{q}_sys{s}_vplot.png", dpi=90, bbox_inches="tight"); plt.close(fig)
     print("velocity plots:", cat.groupby(["sl", "sys"]).ngroups)
@@ -571,7 +677,11 @@ if "index" in DO:
         "lines mark the modelled components. O VI 1031/1037 is always shown where covered (display only, not modelled). "
         "Optical UVES/HIRES panels (MgII 2796/2803, FeII 2344-2600; labelled UVES/HIRES) are shown where the optical "
         "spectrum has good S/N (median S/N per pixel >= 3 over +-300 km/s), with the low-ion optical Voigt fit "
-        "(Gaussian LSF, FWHM = c/R).\n"
+        "(Gaussian LSF, FWHM = c/R). C III, Si III, Si II, N II, N III, N IV, O IV, O III and O II are shown wherever "
+        "covered (display only). HST NUV panels (COS G185M/G225M/G285M, STIS E230M/G230M; labelled 'NUV <grating>', "
+        "data only, no model) show N V, C II 1334, Si IV, Si II 1526/1808, C IV, Fe II 1608, Al II 1670 and Al III "
+        "where COS FUV does not cover them and the S/N per resolution element is >= 3 (HASP archive coadds; local "
+        "continuum; S/N = median flux / scatter of the flux binned to one resolution element, not the ERROR column).\n"
         "* `corner/` - posterior of the KS19 (Khaire & Srianand 2019 UVB) Cloudy photoionization model for each component: "
         "log n_H, [alpha/H], [C/H], [N/H] (independent flat priors, -3 to +1) and log N(HI); [C/alpha] and [N/alpha] are derived.\n"
         "* `ionization_models/` - observed column densities (points; open triangles = 3 sigma upper limits) vs the model "
