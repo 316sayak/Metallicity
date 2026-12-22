@@ -215,7 +215,15 @@ if "vplot" in DO:
     DISPLAY_IONS = ["CIII", "SiIII", "SiII", "NII", "NIII", "NIV", "OIV", "OIII", "OII"]
     MANUAL = {("PG1522+101", 26): [("CIV", 0.7287382993, 13.74593, 12.947146)]}
 
+    # ions refitted after comp_final was written: profiles within 300 km/s taken from metalfit_read.dat instead
+    REFIT = {("HE0439-5254", 18): ["NIII", "SV"]}                # 2026-12-21 (user): NIII and SV of comp 4 added
+
     def add_missing(q, s, g, comps):
+        rf = REFIT.get((q, s), [])
+        if rf:
+            zq = g.zHI.values[np.argmax(g.NHI.values)]
+            comps = [c for c in comps if c[0] not in rf] + [c for c in V.metalfit_comps(q) if c[0] in rf
+                                                            and abs(c[1] - zq) / (1 + zq) * V.C < 300]
         have = {c[0] for c in comps}; add = list(MANUAL.get((q, s), []))
         mf = None
         for r in g.itertuples():
@@ -615,9 +623,30 @@ if "index" in DO:
     for key in COLS:                                  # X_lim: 95th pct for upper limits, 5th for lower limits
         t[key + "_lim"] = [np.percentile(ABUND(r)[:, COLS[key]], 95 if getattr(r, key + "_flag") == 0 else 5)
                            if getattr(r, key + "_flag") in (0, 2) else np.nan for r in cat.itertuples()]
+    # ---- solar-pattern test (2026-12-21): diagnostics/solar_pattern_cos (COS-only catalogue; free vs [C/H]=[N/H]=[a/H]; solar ok if dchi2 < 4)
+    SP = KS + "diagnostics/solar_pattern_cos/"; sol = pd.read_csv(SP + "dchi2_solar_vs_free.csv")
+    for k_ in ("corner", "model"):
+        os.makedirs(OUT + f"solar_pattern/{k_}", exist_ok=True); os.system(f"cp '{SP}plots/{k_}/'*.png '{OUT}solar_pattern/{k_}/'")
+    os.system(f"cp '{SP}dchi2_solar_vs_free.csv' '{OUT}solar_pattern/'")
+    t = t.merge(sol[["sl", "sys", "comp", "dchi2", "use_solar", "alpha_ion_detected", "aH_solar_p5", "aH_solar_p16", "aH_solar_p50", "aH_solar_p84", "aH_solar_p95",
+                     "Zflag_solar", "n_solar_p16", "n_solar_p50", "n_solar_p84"]].rename(columns=dict(dchi2="dchi2_solar", use_solar="solar_ok", Zflag_solar="Z_flag_solar")),
+                on=["sl", "sys", "comp"], how="left")
+    SOL = {(x.sl, x.sys, x.comp): x for x in sol.itertuples()}
+
+    def solcell(r):
+        x = SOL.get((r.sl, r.sys, r.comp))
+        if x is None:
+            return "<td>not tested (no input file)</td>"
+        c_ = "#1a7f37" if x.use_solar else "#a33"
+        pv = "<br><b style='color:#b26a00'>Provisional:</b> <i>solar test from 2026-12-07, before this component's input was revised; refit in progress</i>" if getattr(x, "provisional", False) else ""
+        nt = "<br><i>no α ion detected: [α/H] rests on C/N and the solar assumption</i>" if x.use_solar and not x.alpha_ion_detected and x.Zflag_solar in (1, 2) else ""
+        im = "".join(f"<a href='solar_pattern/{k}/{tag(r)}_solar_{k}.png'><img src='solar_pattern/{k}/{tag(r)}_solar_{k}.png' style='width:230px' loading='lazy'></a>" for k in ("model", "corner"))
+        esc = lambda q_: q_.replace("<", "&lt;").replace(">", "&gt;")
+        return (f"<td><b style='color:{c_}'>{'Solar pattern OK' if x.use_solar else 'Free abundances needed'}</b> (Δχ² = {x.dchi2:.1f}){pv}<br>"
+                f"solar fit: [α/H] {esc(x.aH_solar)}<br>log n = {esc(x.n_solar)}{nt}<br>{im}</td>")
     t.to_csv(OUT + "catalogue.csv", index=False, float_format="%.4f")
     H = ['<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
-         "<title>KS19 absorber models</title><style>body{font-family:system-ui,sans-serif;margin:16px;max-width:1300px;color:#1a1a1a}"
+         "<title>KS19 absorber models</title><style>body{font-family:system-ui,sans-serif;margin:16px;max-width:1500px;color:#1a1a1a}"
          "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px;vertical-align:top;font-size:13px}"
          "img{width:300px;border:1px solid #eee}.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}"
          ".gal{display:flex;flex-direction:column;gap:6px}h2{margin-top:36px}.lim{color:#a33}</style></head><body>",
@@ -630,6 +659,15 @@ if "index" in DO:
          "percentile; <span class='lim'>red</span>: [α/H] limit. Density prior: flat in log n where any metal ion other than "
          "O VI is detected, Gaussian log U(N<sub>HI</sub>) prior otherwise (updated 2026-12-04). "
          "Data: <a href='catalogue.csv'>catalogue.csv</a> (medians, 16–84%, flags, and the limit values X_lim).</p>"]
+    _ok = sol[sol.use_solar]; _w = lambda a: np.nanmedian(a[1] - a[0])
+    H.append("<h2 id='solar_pattern'>Solar-pattern test</h2><p style='max-width:1250px'>Every component was also fitted with a fixed solar abundance pattern "
+             "([C/H] = [N/H] = [α/H]) and compared with the free fit: Δχ² = 2(ln L<sub>free</sub> − ln L<sub>solar</sub>) at maximum likelihood. "
+             f"The solar pattern is acceptable (Δχ² &lt; 4) for <b>{len(_ok)} of {len(sol)}</b> components; {len(sol) - len(_ok)} need free abundances. "
+             f"Where it is acceptable, the median 5–95% width of [α/H] goes from {_w((_ok.aH_free_p5, _ok.aH_free_p95)):.1f} to {_w((_ok.aH_solar_p5, _ok.aH_solar_p95)):.1f} dex. "
+             "This is a diagnostic: the values in the third column, the corner and ionization-model plots and the final results use the free fits. An acceptable solar fit does not show that "
+             "the pattern is solar, only that the data do not exclude it. The last column of each table gives the result, with the free (grey) and solar (blue) fits overplotted. "
+             "Data: <a href='solar_pattern/dchi2_solar_vs_free.csv'>dchi2_solar_vs_free.csv</a>."
+             + (f" <b>{int(sol.provisional.sum())} components are provisional</b> (older solar test, marked in the tables)." if "provisional" in sol and sol.provisional.any() else "") + "</p>")
     # ---- final results (figures added on request; manifest final_results/results.json)
     import json
     man = OUT + "final_results/results.json"
@@ -653,7 +691,7 @@ if "index" in DO:
                      if os.path.exists(OUT + x))
         H.append(f"<div class='row'><a href='{vp}'><img src='{vp}' style='width:620px'></a><div class='gal'>{gi}</div></div>"
                  "<table><tr><th>comp</th><th>z, log N(HI)</th>"
-                 "<th>log n, [α/H], [C/H], [N/H] (sampled); [C/α], [N/α] (derived)</th><th>corner</th><th>ionization model</th></tr>")
+                 "<th>log n, [α/H], [C/H], [N/H] (sampled); [C/α], [N/α] (derived)</th><th>corner</th><th>ionization model</th><th>solar-pattern test (free vs solar)</th></tr>")
         for r in g.itertuples():
             P = ABUND(r)
             cls = " class='lim'" if r.Z_flag in (0, 2) else ""
@@ -663,7 +701,7 @@ if "index" in DO:
                      f"[C/H] {qstr(r, 'CH', P, True)}<br>[N/H] {qstr(r, 'NH', P, True)}<br>"
                      f"<i>[C/α] {qstr(r, 'CAL', P, True)}, [N/α] {qstr(r, 'NAL', P, True)}</i></td>"
                      f"<td><a href='corner/{tag(r)}_corner.png'><img src='corner/{tag(r)}_corner.png'></a></td>"
-                     f"<td><a href='ionization_models/{tag(r)}_model.png'><img src='ionization_models/{tag(r)}_model.png'></a></td></tr>")
+                     f"<td><a href='ionization_models/{tag(r)}_model.png'><img src='ionization_models/{tag(r)}_model.png'></a></td>{solcell(r)}</tr>")
         H.append("</table>")
     H.append("</body></html>")
     open(OUT + "index.html", "w").write("\n".join(H))
@@ -689,6 +727,7 @@ if "index" in DO:
         "* `galaxy_images/` - per system: HST cutout of the host (smallest D/Rvir within +-500 km/s; north up; arrow to the "
         "QSO; D, log M*, SFR, D/Rvir) and the MUSE white-light image with the host (yellow) and the other members of its "
         "group (cyan; group_galaxies2.dat). 3C57, HE0153, HE0238 (_rev cube), PB6291, RXSJ02282 white light collapsed from the MUSE cubes (the others do not match the catalogue astrometry).\n"
+        "* `solar_pattern/` - fixed solar abundance pattern ([C/H]=[N/H]=[alpha/H]) vs free fits: `dchi2_solar_vs_free.csv`, overplotted `model/` and `corner/`; solar acceptable if delta chi2 < 4 (diagnostic only).\n"
         "* `final_results/` - summary figures (listed in `final_results/results.json`, shown at the top of `index.html`).\n"
         "* `catalogue.csv` - posterior medians and 16-84% ranges, flags (0 upper limit, 1 detection, 2 lower limit, "
         "6 unconstrained) and `<X>_lim`: the limit value (95th percentile for upper limits, 5th for lower limits). "

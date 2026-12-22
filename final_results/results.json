@@ -25,5 +25,23 @@
   "caption": "[C/α] (top) and [N/α] (bottom) vs [α/H] for all KS19 components (abundance-parameterised posteriors; flat log n prior where a metal ion other than O VI is detected, 2026-12-04). Colour: azimuthal angle Φ of the host (smallest-D/Rvir galaxy; HST good sample: offset < 1″, resolved, i > 40°): 0–30° blue, 30–60° yellow, 60–90° red, grey = no reliable Φ. Filled: both quantities constrained (posterior median, 16–84%). Hollow with arrows: limits placed at the posterior 95th percentile (upper limits) or 5th percentile (lower limits), never the median — ratio upper limits (↓); [α/H] upper limit with ratio lower limit (← ↑); [α/H] lower limit (posterior against the +1 prior edge) with ratio upper limit (→ ↓). Unconstrained ratios excluded. Kendall τ in the data file.",
   "added": "2026-11-20",
   "updated": "2026-12-18"
+ },
+ {
+  "file": "aH_vs_ratios_optical.png",
+  "pdf": "aH_vs_ratios_optical.pdf",
+  "data": "aH_vs_ratios_optical_stats.csv",
+  "title": "[C/α] and [N/α] vs [α/H] of the KS19 components (optical-MgII version)",
+  "caption": "Optical-MgII version (COS + UVES/HIRES MgII; see compare_vs_COSonly.csv). [C/α] (top) and [N/α] (bottom) vs [α/H] for all KS19 components (abundance-parameterised posteriors; flat log n prior where a metal ion other than O VI is detected, 2026-12-04). Colour: azimuthal angle Φ of the host (smallest-D/Rvir galaxy; HST good sample: offset < 1″, resolved, i > 40°): 0–30° blue, 30–60° yellow, 60–90° red, grey = no reliable Φ. Filled: both quantities constrained (posterior median, 16–84%). Hollow with arrows: limits placed at the posterior 95th percentile (upper limits) or 5th percentile (lower limits), never the median — ratio upper limits (↓); [α/H] upper limit with ratio lower limit (← ↑); [α/H] lower limit (posterior against the +1 prior edge) with ratio upper limit (→ ↓). Unconstrained ratios excluded. Kendall τ in the data file.",
+  "added": "2026-12-18",
+  "updated": "2026-12-21"
+ },
+ {
+  "file": "aH_DRvir_stack.png",
+  "pdf": "aH_DRvir_stack.pdf",
+  "data": "aH_DRvir_stack_data.csv",
+  "title": "[α/H] vs D/R<sub>vir</sub>, and stacked posteriors inside and beyond R<sub>vir</sub> (optical-MgII, no O VI)",
+  "caption": "Optical-MgII catalogue with O VI excluded from all models. Left: [α/H] of the 80 KS19 components vs D/R<sub>vir</sub> of the host (galaxy with the smallest D/R<sub>vir</sub> within ±500 km/s). Blue circles: D/R<sub>vir</sub> ≤ 1 (42 components, 23 hosts); orange squares: D/R<sub>vir</sub> > 1 (38 components, 25 hosts). Filled: detections (posterior median, 16–84%); hollow with arrow: upper limits (95th percentile) and lower limits (5th percentile). Components at the same D/R<sub>vir</sub> are spread by up to 3% in x for visibility. Right: mean of the component posteriors in each sample (limits included, equal weight, smoothed by 0.08 dex); bands: 16–84% from bootstrap resampling of whole absorber systems. The low-[α/H] tails contributed by upper limits follow the flat prior (−3 to +1). Kaplan–Meier median [α/H]: −0.12 (≤ 1) and −0.90 (> 1); log-rank p = 0.008 with limits treated as censored.",
+  "added": "2026-12-21",
+  "updated": "2026-12-21"
  }
 ]
