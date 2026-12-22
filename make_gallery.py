@@ -623,7 +623,7 @@ if "index" in DO:
     for key in COLS:                                  # X_lim: 95th pct for upper limits, 5th for lower limits
         t[key + "_lim"] = [np.percentile(ABUND(r)[:, COLS[key]], 95 if getattr(r, key + "_flag") == 0 else 5)
                            if getattr(r, key + "_flag") in (0, 2) else np.nan for r in cat.itertuples()]
-    # ---- solar-pattern test (2026-12-21): diagnostics/solar_pattern_cos (COS-only catalogue; free vs [C/H]=[N/H]=[a/H]; solar ok if dchi2 < 4)
+    # ---- solar-pattern test (2026-12-21): diagnostics/solar_pattern_cos (COS-only catalogue; free vs [C/H]=[N/H]=[a/H]; solar ok if dchi2 < 4 with a 0.1 dex error floor, 2026-12-22)
     SP = KS + "diagnostics/solar_pattern_cos/"; sol = pd.read_csv(SP + "dchi2_solar_vs_free.csv")
     for k_ in ("corner", "model"):
         os.makedirs(OUT + f"solar_pattern/{k_}", exist_ok=True); os.system(f"cp '{SP}plots/{k_}/'*.png '{OUT}solar_pattern/{k_}/'")
@@ -642,7 +642,7 @@ if "index" in DO:
         nt = "<br><i>no α ion detected: [α/H] rests on C/N and the solar assumption</i>" if x.use_solar and not x.alpha_ion_detected and x.Zflag_solar in (1, 2) else ""
         im = "".join(f"<a href='solar_pattern/{k}/{tag(r)}_solar_{k}.png'><img src='solar_pattern/{k}/{tag(r)}_solar_{k}.png' style='width:230px' loading='lazy'></a>" for k in ("model", "corner"))
         esc = lambda q_: q_.replace("<", "&lt;").replace(">", "&gt;")
-        return (f"<td><b style='color:{c_}'>{'Solar pattern OK' if x.use_solar else 'Free abundances needed'}</b> (Δχ² = {x.dchi2:.1f}){pv}<br>"
+        return (f"<td><b style='color:{c_}'>{'Solar pattern OK' if x.use_solar else 'Free abundances needed'}</b> (Δχ² = {x.dchi2:.1f}; {x.dchi2_nofloor:.1f} without error floor){pv}<br>"
                 f"solar fit: [α/H] {esc(x.aH_solar)}<br>log n = {esc(x.n_solar)}{nt}<br>{im}</td>")
     t.to_csv(OUT + "catalogue.csv", index=False, float_format="%.4f")
     H = ['<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -661,7 +661,9 @@ if "index" in DO:
          "Data: <a href='catalogue.csv'>catalogue.csv</a> (medians, 16–84%, flags, and the limit values X_lim).</p>"]
     _ok = sol[sol.use_solar]; _w = lambda a: np.nanmedian(a[1] - a[0])
     H.append("<h2 id='solar_pattern'>Solar-pattern test</h2><p style='max-width:1250px'>Every component was also fitted with a fixed solar abundance pattern "
-             "([C/H] = [N/H] = [α/H]) and compared with the free fit: Δχ² = 2(ln L<sub>free</sub> − ln L<sub>solar</sub>) at maximum likelihood. "
+             "([C/H] = [N/H] = [α/H]) and compared with the free fit: Δχ² = 2(ln L<sub>free</sub> − ln L<sub>solar</sub>) at maximum likelihood, "
+             "with 0.1 dex added in quadrature to the errors of all detected metal columns, to allow for systematic uncertainties in the measurements and models "
+             "(this test only; the posteriors use the statistical errors). "
              f"The solar pattern is acceptable (Δχ² &lt; 4) for <b>{len(_ok)} of {len(sol)}</b> components; {len(sol) - len(_ok)} need free abundances. "
              f"Where it is acceptable, the median 5–95% width of [α/H] goes from {_w((_ok.aH_free_p5, _ok.aH_free_p95)):.1f} to {_w((_ok.aH_solar_p5, _ok.aH_solar_p95)):.1f} dex. "
              "This is a diagnostic: the values in the third column, the corner and ionization-model plots and the final results use the free fits. An acceptable solar fit does not show that "
@@ -727,7 +729,7 @@ if "index" in DO:
         "* `galaxy_images/` - per system: HST cutout of the host (smallest D/Rvir within +-500 km/s; north up; arrow to the "
         "QSO; D, log M*, SFR, D/Rvir) and the MUSE white-light image with the host (yellow) and the other members of its "
         "group (cyan; group_galaxies2.dat). 3C57, HE0153, HE0238 (_rev cube), PB6291, RXSJ02282 white light collapsed from the MUSE cubes (the others do not match the catalogue astrometry).\n"
-        "* `solar_pattern/` - fixed solar abundance pattern ([C/H]=[N/H]=[alpha/H]) vs free fits: `dchi2_solar_vs_free.csv`, overplotted `model/` and `corner/`; solar acceptable if delta chi2 < 4 (diagnostic only).\n"
+        "* `solar_pattern/` - fixed solar abundance pattern ([C/H]=[N/H]=[alpha/H]) vs free fits: `dchi2_solar_vs_free.csv`, overplotted `model/` and `corner/`; solar acceptable if delta chi2 < 4 with a 0.1 dex error floor on detected metal columns (`dchi2_nofloor`: statistical errors only; diagnostic only).\n"
         "* `final_results/` - summary figures (listed in `final_results/results.json`, shown at the top of `index.html`).\n"
         "* `catalogue.csv` - posterior medians and 16-84% ranges, flags (0 upper limit, 1 detection, 2 lower limit, "
         "6 unconstrained) and `<X>_lim`: the limit value (95th percentile for upper limits, 5th for lower limits). "
