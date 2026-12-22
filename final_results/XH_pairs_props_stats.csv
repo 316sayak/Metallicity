@@ -1,9 +1,0 @@
-sample,x,tau_host,p_host,n_host,tau_pairs,p_block,n_pairs
-all pairs,DRvir,-0.1551,0.0880,80,-0.0255,0.7630,162
-all pairs,logM,0.0525,0.5700,80,0.0535,0.4465,162
-all pairs,logSFR,0.1804,0.0495,80,0.0982,0.2165,162
-all pairs,logsSFR,0.0823,0.3780,80,0.0180,0.7985,162
-pairs with galaxy $D/R_{\rm vir} < 1$,DRvir,-0.0325,0.8445,42,-0.0182,0.8765,55
-pairs with galaxy $D/R_{\rm vir} < 1$,logM,-0.0859,0.5760,42,-0.0828,0.5235,55
-pairs with galaxy $D/R_{\rm vir} < 1$,logSFR,0.3066,0.0525,42,0.2970,0.0175,55
-pairs with galaxy $D/R_{\rm vir} < 1$,logsSFR,0.3089,0.0445,42,0.2808,0.0370,55
